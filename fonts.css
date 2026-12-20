@@ -1,0 +1,36 @@
+@font-face {
+  font-family: Manrope;
+  font-weight: 700;
+  font-display: swap;
+  src: url(assets/fonts/man700.woff2) format("woff2");
+}
+@font-face {
+  font-family: Manrope;
+  font-weight: 800;
+  font-display: swap;
+  src: url(assets/fonts/man800.woff2) format("woff2");
+}
+@font-face {
+  font-family: Inter;
+  font-weight: 500;
+  font-display: swap;
+  src: url(assets/fonts/inter500.woff2) format("woff2");
+}
+@font-face {
+  font-family: Inter;
+  font-weight: 600;
+  font-display: swap;
+  src: url(assets/fonts/inter600.woff2) format("woff2");
+}
+@font-face {
+  font-family: Inter;
+  font-weight: 700;
+  font-display: swap;
+  src: url(assets/fonts/inter700.woff2) format("woff2");
+}
+@font-face {
+  font-family: Inter;
+  font-weight: 800;
+  font-display: swap;
+  src: url(assets/fonts/inter800.woff2) format("woff2");
+}
