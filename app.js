@@ -1,6 +1,10 @@
 import { icon as ic } from "./icons.js";
 import {
   session,
+  hasOriginal,
+  hasOldDemo,
+  autoImport,
+  local,
   shared,
   demo,
   room,
@@ -14,7 +18,8 @@ import {
   backup,
   photo,
   rememberRoom,
-} from "./storage.js";
+} from "./storage.js?rev=21";
+import { seedEditions } from "./editions.js";
 
 let panel = "",
   month = "",
@@ -30,109 +35,7 @@ function blankRoom() {
   const data = emptyD();
   data.items = DEF;
   applyPatch(data, seedObj({}));
-  return data;
-}
-function demoData() {
-  const data = blankRoom();
-  data.items = {};
-  [
-    ["Plzeň 12°", 3, "beer", "0,5 l"],
-    ["Kofola", 2.4, "cola", "0,4 l"],
-    ["Voda", 1.5, "bottle", "0,33 l"],
-    ["Rum", 2.5, "shot", "0,04 l"],
-    ["Espresso", 2, "coffee", "30 ml"],
-    ["Pšeničné pivo", 3.5, "small", "0,5 l"],
-  ].forEach(
-    ([name, price, ic, volume], t) =>
-      (data.items["i" + t] = { name, price, ic, volume, t }),
-  );
-  const people = ["Maroš", "Hepy", "Sali", "Eduard"];
-  function round(list) {
-    return Object.fromEntries(
-      list.map((v, t) => [
-        "o" + t,
-        { ...data.items["i" + v], i: "i" + v, t: Date.now() - 400000 + t },
-      ]),
-    );
-  }
-  people.forEach((name, t) => {
-    let id = "m" + t;
-    data.mem[id] = { name, t };
-    data.people[id] = { name, mid: id, t };
-    data.orders[id] = round(
-      [
-        [0, 0, 1],
-        [0, 0, 0],
-        [0, 4],
-        [0, 0, 3, 2],
-      ][t],
-    );
-  });
-  data.meta.accountPlace = "Panský pivovar";
-  data.ind.m0 = {
-    orders: round([0, 0, 1]),
-    accountPlace: data.meta.accountPlace,
-  };
-  [
-    ["Panský pivovar", 28, [8.4, 9, 5, 10]],
-    ["Slávia", 20, [5, 6, 12, 10]],
-    ["Woodstock", 14, [5, 7, 10]],
-    ["Kofíčko", 12, [7, 7]],
-    ["Panský pivovar", 6, [6, 9, 10, 8]],
-  ].forEach(([place, day, bills]) => {
-    bills.forEach(
-      (tot, i) =>
-        (data.hist["h" + day + i] = {
-          k: "g",
-          nm: people[i],
-          p: "m" + i,
-          t0: +new Date(2026, 5, day, 19, i),
-          tot,
-          place,
-          lines: { 0: { n: "Objednávka", s: tot, c: 1 } },
-        }),
-    );
-  });
-  const pubs = keys(data.pubs).slice(0, 12);
-  data.pubs.s03.beers.pl = { name: "Plzeň 12°", t: 10 };
-  for (const year of ["2025", "2026"]) {
-    let id = "y" + year;
-    const ed = (data.ed[id] = {
-      year,
-      n: 12,
-      pubs: {},
-      miss: { m1: "s01", m2: "s01", m3: "s03" },
-      lock: year === "2025",
-    });
-    data.rt[id] = {};
-    pubs.forEach((p, t) => {
-      ed.pubs[p] = {
-        t,
-        beer: p === "s03" ? "Plzeň 12°" : data.pubs[p].beers.b1?.name || "",
-      };
-      if (!ed.lock && t > 2) return;
-      const rt = (data.rt[id][p] = {});
-      ["pivo", "krcma", "obsluha"].forEach((k, i) => {
-        rt[k] = {};
-        people.forEach(
-          (_, m) =>
-            (rt[k]["m" + m] =
-              !m && t === 2
-                ? [1, 2, 1][i]
-                : 1 + Math.min(4, Math.floor((t + ((m * i + 2) % 5)) / 4))),
-        );
-      });
-    });
-  }
-  for (let i = 0; i < 8; i++) data.cans["c" + i] = canFrom(CANDB[i], i);
-  data.cp.m0 = true;
-  data.cm = { n: 8, ok: true };
-  data.cv = {
-    s1: { m0: { chut: 2, dizajn: 1 } },
-    s2: { m0: { chut: 1, dizajn: 1 } },
-    s3: { m0: { chut: 1, dizajn: 2 } },
-  };
-  data.ct.s3 = { m0: "c1" };
+  seedEditions(data, norm);
   return data;
 }
 function status() {
@@ -142,11 +45,13 @@ function status() {
       ? "Chyba"
       : demo
         ? "Ukážka"
-        : !shared
-          ? "Kópia V1"
-          : online
-            ? "Online"
-            : "Offline";
+        : local
+          ? "Lokálne"
+          : !shared
+            ? "Kópia V1"
+            : online
+              ? "Online"
+              : "Offline";
     el.className = "status" + (savingError || !online ? " offline" : "");
   }
   const note = document.getElementById("notice");
@@ -201,8 +106,8 @@ async function poll() {
   try {
     let data = await readData();
     if (token !== revision) return;
-    if (!data && demo) {
-      data = demoData();
+    if (!data && local) {
+      data = blankRoom();
       await writeData({}, data);
     }
     if (!data) throw Error("Táto miestnosť nie je dostupná.");
@@ -211,6 +116,11 @@ async function poll() {
     online = true;
     if (loading || hash !== last) {
       D = Object.assign(emptyD(), data);
+      // Older V1 snapshots sometimes only kept the link to the member.
+      for (const person of Object.values(D.people)) {
+        if (!person.name && D.mem[person.mid])
+          person.name = D.mem[person.mid].name;
+      }
       loading = false;
       last = hash;
       rememberRoom();
@@ -232,39 +142,83 @@ async function poll() {
 function roomLink() {
   return location.origin + location.pathname + "?r=" + room;
 }
+let importError = "",
+  moving = false;
+const currentCopy = copies().find((c) => c.id === session);
+function missingPhotos() {
+  return currentCopy?.missing?.length
+    ? `<p class="log" role="status">Nepodarilo sa preniesť všetky fotky. Chýba ${currentCopy.missing.length}. V Nastaveniach v časti Miestnosť môžeš vytvoriť novú kópiu. Pôvodné fotky vo V1 sa nezmenili.</p>`
+    : "";
+}
+function importCard(main = false) {
+  return `<section class="card source-card">
+  <h3>${main ? "Tvoja pôvodná miestnosť" : "Vytvoriť kópiu V1"}</h3>
+  <div class="log">${main ? "Ročníky a účastníci z V1 sú tu. Pre svoj stôl, účty a fotky načítaj miestnosť." : "Na tomto zariadení vznikne nová kópia a záloha vrátane osobných účtov. Pôvodné údaje aj predošlé kópie zostanú zachované."}</div>
+  ${hasOriginal ? '<button class="pri wide" data-a="remembered">Načítať uloženú miestnosť V1</button>' : ""}
+  <div class="add"><input type="password" id="source" placeholder="Kód alebo odkaz z V1" aria-label="Kód alebo odkaz z V1" autocomplete="off" autocapitalize="off" data-enter><button class="pri" data-a="clone">Načítať</button></div>
+  <div class="log" role="status" id="clone-msg">${esc(importError)}</div></section>`;
+}
 function roomCard() {
+  const title = local ? "Lokálny účet" : demo ? "Ukážka V2" : "Kópia V1";
   return (
     (shared
       ? sharedCard()
-      : `<div class="card"><h3>${demo ? "Ukážka V2" : "Kópia V1"}</h3><div class="log">Zmeny zostanú iba v tomto prehliadači. Pôvodný účet ostáva nedotknutý.</div><div class="row"><button data-a="backup">Export skupiny V2</button>${!demo ? '<button data-a="original">Záloha V1 s fotkami</button>' : ""}</div></div>`) +
-    `<div class="card"><h3>Vytvoriť kópiu V1</h3><p class="log">Zadaj kód z pôvodnej aplikácie. Účet, históriu, nastavenia a fotky načítame jednorazovo do tohto zariadenia. Záloha obsahuje aj osobné účty. Ulož ju len na vlastnom zariadení a nezdieľaj ju.</p>
- <div class="add"><input type="password" id="source" placeholder="Kód miestnosti V1" autocomplete="off" data-enter><button class="pri" data-a="clone">Kopírovať</button></div><div role="status" id="clone-msg"></div></div>
- ${copies()
-   .map(
-     (c) =>
-       `<div class="row"><button data-a="switch" data-id="${esc(c.id)}" ${c.id === session ? "disabled" : ""}>Kópia · ${new Date(c.date).toLocaleString("sk")}</button></div>`,
-   )
-   .join("")}
- <div class="card" style="margin-top:16px"><h3>Spoločná miestnosť V2</h3><div class="log">Samostatné testovacie údaje vo Firebase. Všetci s kódom môžu čítať a meniť dáta. Použi nový, ťažko uhádnuteľný kód.</div>
+      : `<div class="card"><h3>${title}</h3>
+    <div class="log">Zmeny zostanú iba v tomto prehliadači. Pôvodný účet ostáva nedotknutý.</div>
+    ${currentCopy ? `<div class="copy-counts">${keys(D.ed).length} ročníkov · ${keys(D.mem).length} účastníkov · ${keys(D.people).length} pri stole</div>` : ""}
+    ${missingPhotos()}
+    <div class="row"><button data-a="backup">Export skupiny V2</button>${currentCopy ? `<button data-a="original">${currentCopy.missing?.length ? "Čiastočná záloha V1" : "Záloha V1 s fotkami"}</button>` : ""}</div></div>`) +
+    importCard() +
+    copies()
+      .map(
+        (c) =>
+          `<div class="row"><button data-a="switch" data-id="${esc(c.id)}" ${c.id === session ? "disabled" : ""}>Kópia · ${new Date(c.date).toLocaleString("sk")}</button></div>`,
+      )
+      .join("") +
+    `<div class="card" style="margin-top:16px"><h3>Spoločná miestnosť V2</h3><div class="log">Zdieľaná miestnosť má vlastné údaje. Všetci s kódom ich môžu čítať a meniť. Použi nový, ťažko uhádnuteľný kód.</div>
  <div class="add"><input id="roi" data-enter placeholder="Nový alebo existujúci kód V2" autocapitalize="off" autocomplete="off"><button data-a="join" class="pri">Pripojiť</button></div><div role="status" id="join-msg"></div></div>
- ${demo ? "" : '<div class="row"><button data-a="switch" data-id="demo">Otvoriť ukážku</button></div>'}`
+ ${local || shared ? "" : '<div class="row"><button data-a="switch" data-id="local">Otvoriť lokálny účet</button></div>'}
+ ${demo || !hasOldDemo ? "" : '<div class="row"><button data-a="switch" data-id="demo">Predošlá ukážka V2</button></div>'}`
   );
 }
 async function changeMode(action, btn) {
-  const clone = action === "clone";
-  const text = document.getElementById(action + "-msg");
+  if (moving) return;
+  const clone = action !== "join",
+    text = document.getElementById(clone ? "clone-msg" : "join-msg");
+  const value =
+    action === "remembered"
+      ? undefined
+      : document.getElementById(clone ? "source" : "roi").value;
+  moving = true;
   btn.disabled = true;
-  text.textContent = clone ? "Kopírujem dáta a fotky…" : "Pripájam…";
+  text.textContent = clone ? "Načítavam…" : "Pripájam…";
   try {
     await chain;
-    if (clone) await cloneV1(document.getElementById("source").value);
-    else await joinRoom(document.getElementById("roi").value, blankRoom());
+    if (clone) await cloneV1(value, (msg) => (text.textContent = msg));
+    else await joinRoom(value, blankRoom());
     text.textContent = "";
   } catch (e) {
     text.textContent = e.message;
   } finally {
     btn.disabled = false;
+    moving = false;
   }
+}
+async function start() {
+  render();
+  if (autoImport) {
+    try {
+      await cloneV1(
+        undefined,
+        (msg) => (app.querySelector("p").textContent = msg),
+      );
+      return;
+    } catch (err) {
+      importError = "Miestnosť V1 sa nepodarilo načítať. " + err.message;
+    }
+  }
+  poll();
+  if (shared) setInterval(poll, 3000);
 }
 
 import { qrSvg } from "./qr.js";
@@ -313,7 +267,7 @@ var D = emptyD(),
   tab = "acc",
   tsub = "rate",
   ssub = "prof",
-  stsc = "",
+  stsc = "all",
   eid = "",
   as = "",
   openO = {},
@@ -470,6 +424,10 @@ function accView() {
       ],
       acsub,
     ) +
+    (local && acsub === "grp" ? importCard(true) : missingPhotos()) +
+    (shared && !keys(D.mem).length && !keys(D.people).length && acsub === "grp"
+      ? '<button data-a="rooms" class="btn wide">Načítať pôvodnú miestnosť V1</button>'
+      : "") +
     (accMsg ? `<div role="status" class="log">${esc(accMsg)}</div>` : "") +
     (acsub === "his" ? hisView() : bill(acsub === "ind"))
   );
@@ -503,9 +461,12 @@ function bill(ind) {
   if (ind) h += (!D.mem[DEV] ? nameCard() : "") + steps(true);
   else {
     h += `<div class="h2">Pri stole<button class="link" data-a="addPerson">${ic("user-round-plus", 18)}Pridať</button></div><div class="card flush">`;
-    if (!ids.length)
-      h +=
-        '<button class="btn wide" data-a="addPerson">Pridať prvého člena</button>';
+    if (!ids.length) {
+      const members = availableMembers(ids);
+      h += members.length
+        ? `<section class="member-picker"><div class="sub">Vyber, kto je dnes pri stole</div><div class="member-options">${members.map((id) => `<button data-a="guest" data-id="${id}">${ic("plus", 14)}${esc(D.mem[id].name)}</button>`).join("")}</div></section>`
+        : '<button class="btn wide" data-a="addPerson">Pridať prvého člena</button>';
+    }
     ids.forEach((id, i) => {
       const name = D.people[id].name,
         rows = accLines(lists[i]);
@@ -543,14 +504,19 @@ let splitOpen = false;
 function sheet(content) {
   return `<div class="scrim" data-a="close"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="Účet"><button data-a="close" class="grab" aria-label="Zavrieť"></button>${content}</section>`;
 }
+function availableMembers(ids) {
+  return byT(D.mem)
+    .filter(
+      (id) =>
+        !D.mem[id].hidden &&
+        !D.mem[id].inactive &&
+        !D.mem[id].name.startsWith("(") &&
+        !ids.some((p) => norm(D.people[p].name) === norm(D.mem[id].name)),
+    )
+    .sort((a, b) => D.mem[a].name.localeCompare(D.mem[b].name, "sk"));
+}
 function addMembers(ids) {
-  const options = byT(D.mem).filter(
-    (id) =>
-      !D.mem[id].hidden &&
-      !D.mem[id].inactive &&
-      !D.mem[id].name.startsWith("(") &&
-      !ids.some((p) => norm(D.people[p].name) === norm(D.mem[id].name)),
-  );
+  const options = availableMembers(ids);
   return sheet(
     `<h2>Pridať k stolu</h2><div class="add" style="margin-top:15px"><input id="guest" data-enter maxlength="48" placeholder="Meno nového člena"><button class="pri" data-a="guest">Pridať</button></div>${options.map((id, i) => `<button class="person" data-a="guest" data-id="${id}">${av(D.mem[id].name, i)}${esc(D.mem[id].name)}<span class="end g">${ic("plus")}</span></button>`).join("")}<button class="btn wide" data-a="close">Zavrieť</button>`,
   );
@@ -2624,7 +2590,7 @@ function statView() {
     sel = cur ? [cur] : [];
   let h = "",
     isAll = stsc === "all";
-  if (isAll) return h + allView();
+  if (isAll && all.length) return h + allView();
   if (!all.length)
     return h + '<div class="card empty">Zatiaľ žiadne ročníky.</div>';
   var P = {},
@@ -2696,6 +2662,8 @@ function statView() {
     .sort(function (a, b) {
       return a.a - b.a;
     });
+  h += `<button type="button" class="link back-stats" data-a="sc" data-id="all">${ic("arrow-left", 16)}Všetky ročníky</button>`;
+  if (D.ed[cur].ph) h += photoCard(D.ed[cur], cur, true);
   h += ranking(D.ed[cur], pl, bl);
   h +=
     '<div class="row"><button data-a="exportx" data-e="' +
@@ -2801,18 +2769,30 @@ function allView() {
       "</div></div>"
     );
   }
-  if (pagerNames.join() !== "Krčmy,Piva") pagerIdx = 0;
-  pagerNames = ["Krčmy", "Piva"];
+  const years = edsSorted();
+  const labels = years.map((e) => {
+    const ed = D.ed[e];
+    return `<button data-a="sc" data-id="${e}" class="past-tour${ed.ph ? " has-photo" : ""}">
+      ${ed.ph ? `<img data-preview="${e}" alt="" />` : ""}<span>${esc(ed.year)}</span></button>`;
+  });
+  const overview = `<section class="archive-overview">
+    <div><b>${years.length}</b>Ročníkov</div><div><b>${pl.length}</b>Krčiem</div><div><b>${bl.length}</b>Pív</div>
+  </section>
+  <div class="h2">Ročníky<span class="sub">Vyber ročník</span></div>
+  <div class="chips editions">${labels.join("")}</div>`;
+  if (pagerNames.join() !== "Krčmy,Pivá") pagerIdx = 0;
+  pagerNames = ["Krčmy", "Pivá"];
   pagerIdx = Math.max(0, Math.min(pagerIdx, 1));
   return (
-    '<div class="log">Všetky ročníky dokopy. Známky ako v škole: 1 je najlepšia, 5 najhoršia. Ø krčmy je priemer z piva, krčmy a obsluhy. Rovnaké piva z rôznych krčiem sú zlúčené a spriemerované.</div>' +
+    overview +
+    '<div class="h2">Celkové poradie<span class="sub">1 je najlepšia známka</span></div>' +
     '<div class="pgr"><button data-a="pgprev" aria-label="Predošlá tabuľka">‹</button><span id="pgind">' +
     (pagerIdx + 1) +
     " / 2 · " +
     pagerNames[pagerIdx] +
     '</span><button data-a="pgnext" aria-label="Ďalšia tabuľka">›</button></div><div id="pager" class="pager">' +
     tb("Krčmy", pl, "Krčma") +
-    tb("Piva", bl, "Pivo") +
+    tb("Pivá", bl, "Pivo") +
     "</div>"
   );
 }
@@ -3883,6 +3863,7 @@ function cansTab() {
   if (!Object.keys(D.cans).length)
     return (
       h +
+      (I.cm.ph ? photoCard(I.cm, "cans") : "") +
       '<div class="card empty">Zatiaľ nemáš žiadne plechovky. Pridaj ich v Nastaveniach, v časti Plechovky.</div>'
     );
   return (
@@ -4138,7 +4119,8 @@ function tdbView() {
     w = who(),
     picked = byT(E.pubs || {}),
     n = E.n || 12;
-  if (!D.mem[DEV]) h += nameCard();
+  if (E.ph) h += photoCard(E, e);
+  if (!D.mem[DEV] && !E.lock) h += nameCard();
   if (picked.length) {
     stopIndex = Math.min(stopIndex, picked.length - 1);
     h += pubRate(e, picked[stopIndex], picked);
@@ -4245,7 +4227,7 @@ function tdbView() {
         : '<div class="log">Zatiaľ žiadne hlasy.</div>') +
       "</div>";
   }
-  h += photoCard(E, e);
+  if (!E.ph) h += photoCard(E, e);
   if (isAdmin() && !E.lock)
     h +=
       '<div class="row"><button data-a="lock" data-e="' +
@@ -4914,7 +4896,7 @@ function sharedCard() {
     esc(room) +
     '</b></div><div class="row"><button data-a="share">' +
     (msg === "copied" ? "Odkaz skopírovaný" : "Zdieľať odkaz") +
-    '</button><button data-a="switch" data-id="demo">Späť na ukážku</button></div><div class="row"><button data-a="backup">Export skupiny V2</button></div><div class="qrbox">' +
+    '</button><button data-a="switch" data-id="local">Lokálny účet</button></div><div class="row"><button data-a="backup">Export skupiny V2</button></div><div class="qrbox">' +
     qrSvg(roomLink()) +
     '</div><div class="log" style="text-align:center">Naskenuj fotoaparátom, odkaz na miestnosť sa hneď otvorí.</div></div>'
   );
@@ -5251,25 +5233,41 @@ var PH = {},
   phMsg = "",
   phBig = false;
 function phLoad() {
-  if (tab !== "tdb" || (tsub !== "rate" && tsub !== "cans")) return;
-  var e = tsub === "cans" ? "cans" : curE(),
-    E = e === "cans" ? D.cm : D.ed[e];
-  if (!E || !E.ph) return;
-  var c = PH[e];
-  if (c === "l" || c === null || (c && c.t === E.ph)) return;
-  PH[e] = "l";
-  photo(e)
-    .then(function (r) {
-      return r.json();
-    })
-    .then(function (v) {
-      PH[e] = v && v.d ? v : null;
-      if (!busy()) render();
-    })
-    .catch(function () {
-      PH[e] = null;
-      if (!busy()) render();
+  if (tab !== "tdb") return;
+  // Preview images are populated in place, keeping the scroll position
+  // and any active fields when photo downloads finish.
+  for (const img of app.querySelectorAll("img[data-preview]")) {
+    const id = img.dataset.preview;
+    loadImage(id, D.ed[id].ph).then((src) => {
+      if (!img.isConnected) return;
+      if (src) img.src = src;
+      else img.remove();
     });
+  }
+  if (!["rate", "stat", "cans"].includes(tsub)) return;
+  const id = tsub === "cans" ? "cans" : tsub === "stat" ? stsc : curE();
+  const owner = id === "cans" ? D.cm : D.ed[id];
+  if (
+    !owner?.ph ||
+    !app.querySelector(".phc") ||
+    (PH[id]?.t === owner.ph && !PH[id].pending)
+  )
+    return;
+  loadImage(id, owner.ph).then(() => {
+    if (tab === "tdb" && app.querySelector(".phc")) render();
+  });
+}
+async function loadImage(id, version) {
+  const current = PH[id];
+  if (current?.t === version) return current.pending || current.d;
+  const entry = (PH[id] = { t: version });
+  entry.pending = photo(id)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((v) => v?.d || null)
+    .catch(() => null);
+  entry.d = await entry.pending;
+  delete entry.pending;
+  return entry.d;
 }
 function phUpload(inp) {
   var e = inp.dataset.e,
@@ -5314,9 +5312,9 @@ function phUpload(inp) {
   };
   im.src = url;
 }
-function photoCard(E, e) {
+function photoCard(E, e, viewOnly = false) {
   var c = PH[e],
-    adm = isAdmin(),
+    adm = !viewOnly && isAdmin(),
     inp =
       '<input type="file" accept="image/*" id="phf" data-f="phf" data-e="' +
       e +
@@ -5326,7 +5324,7 @@ function photoCard(E, e) {
     h +=
       '<div class="row"><button data-a="phpick">📷 Pridať fotku</button></div>' +
       inp;
-  } else if (c && c !== "l") {
+  } else if (c?.t === E.ph && c.d) {
     h +=
       '<img class="phi' +
       (phBig ? " big" : "") +
@@ -5341,8 +5339,8 @@ function photoCard(E, e) {
           "</button></div>" +
           inp
         : "");
-  } else if (c === null) {
-    h += '<div class="log">Fotku sa nepodarilo načítať.</div>';
+  } else if (c?.t === E.ph && !c.pending) {
+    h += `<div class="log">Fotku sa nepodarilo načítať.</div><button class="btn wide" data-a="${shared ? "retryPhoto" : "rooms"}" data-id="${e}">${shared ? "Skúsiť znova" : "Načítať miestnosť V1 znova"}</button>`;
   } else h += '<div class="log">Načítavam fotku…</div>';
   if (phMsg) h += '<div class="log">' + esc(phMsg) + "</div>";
   return h + "</div>";
@@ -5352,7 +5350,7 @@ function render() {
   swOpen = null;
   if (loading) {
     app.innerHTML = loadingError
-      ? `<h1>TourDeBeer</h1><p class="log">${loadingError}</p><button class="btn wide" data-a="switch" data-id="demo">Otvoriť ukážku</button>`
+      ? `<h1>TourDeBeer</h1><p class="log">${loadingError}</p><button class="btn wide" data-a="switch" data-id="local">Otvoriť lokálny účet</button>`
       : "<h1>TourDeBeer</h1><p>Načítavam V2…</p>";
     return;
   }
@@ -5420,11 +5418,16 @@ document.addEventListener("click", function (e) {
     now = Date.now(),
     o = {};
   if (a === "switch") {
-    chain.then(() => selectSession(id));
+    if (
+      id === "local" ||
+      (id === "demo" && hasOldDemo) ||
+      copies().some((c) => c.id === id)
+    )
+      chain.then(() => selectSession(id));
     return;
   }
   if (loading) return;
-  if (a === "join" || a === "clone") {
+  if (a === "join" || a === "clone" || a === "remembered") {
     changeMode(a, b);
     return;
   }
@@ -5866,7 +5869,15 @@ document.addEventListener("click", function (e) {
     return;
   } else if (a === "sc") {
     stsc = id;
+    if (id !== "all") {
+      eid = id;
+      mapsc = id;
+      stopIndex = 0;
+      mapLast = null;
+    }
+    phBig = false;
     render();
+    window.scrollTo(0, 0);
     return;
   } else if (a === "newed") {
     newEd = !newEd;
@@ -5956,6 +5967,10 @@ document.addEventListener("click", function (e) {
   } else if (a === "phpick") {
     var fi = document.getElementById("phf");
     if (fi) fi.click();
+    return;
+  } else if (a === "retryPhoto") {
+    delete PH[id];
+    render();
     return;
   } else if (a === "phbig") {
     phBig = !phBig;
@@ -6230,6 +6245,7 @@ document.addEventListener("change", function (e) {
     sl = t.dataset.sel,
     o2 = {};
   if (t.id === "year") {
+    phBig = false;
     const id = t.value;
     newEd = id === "new";
     if (!newEd) {
@@ -6581,6 +6597,4 @@ document.addEventListener("keydown", function (e) {
     if (b) b.click();
   }
 });
-render();
-poll();
-if (shared) setInterval(poll, 3000);
+start();

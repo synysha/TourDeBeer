@@ -1566,3 +1566,145 @@ main > .row {
     padding-inline: 10px;
   }
 }
+.source-card {
+  background: linear-gradient(120deg, #1b2826, var(--card));
+  border: 1px solid #53e6ae30;
+}
+.source-card input {
+  width: 0;
+  flex: 1;
+}
+.source-card .add {
+  margin-bottom: 0;
+}
+.source-card .log:empty {
+  display: none;
+}
+.source-card .log {
+  margin: 5px 0 11px;
+}
+.copy-counts {
+  font-size: 13px;
+  color: var(--mint);
+  margin-top: 8px;
+}
+.member-picker {
+  padding: 15px;
+}
+.member-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 12px;
+}
+.member-options button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #23312f;
+  border: 0;
+  border-radius: 20px;
+  min-height: 40px;
+  padding: 8px 13px;
+  font-size: 14px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.member-options svg {
+  color: var(--mint);
+}
+.archive-overview {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-items: center;
+  padding: 19px 0 21px;
+  background:
+    url(assets/mint.svg) center/cover,
+    linear-gradient(112deg, #12362f, #164e41);
+  border-radius: 20px;
+}
+.archive-overview > div {
+  display: grid;
+  gap: 3px;
+  text-align: center;
+  color: #c5e7db;
+  font-size: 13px;
+}
+.archive-overview > div + div {
+  border-left: 1px solid #ffffff26;
+}
+.archive-overview b {
+  font: 800 30px/1.1 Manrope;
+  color: white;
+  letter-spacing: -1px;
+}
+.chips.editions {
+  padding: 0 0 3px;
+  scrollbar-width: thin;
+  scroll-snap-type: x proximity;
+}
+.chips button.past-tour {
+  position: relative;
+  overflow: hidden;
+  padding: 0 15px;
+  min-height: 44px;
+  font-weight: 650;
+  font-size: 15px;
+  color: white;
+  border-radius: 14px;
+  scroll-snap-align: start;
+}
+.editions:has(.has-photo) .past-tour {
+  height: 80px;
+  min-width: 106px;
+  display: grid;
+  align-items: end;
+  padding-block: 9px;
+}
+.past-tour img,
+.past-tour.has-photo::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.past-tour.has-photo::after {
+  content: "";
+  background: linear-gradient(180deg, #0e101300 15%, #0e1013d9);
+}
+.past-tour span {
+  position: relative;
+  z-index: 1;
+}
+.back-stats {
+  margin: -7px 0 7px;
+  min-height: 40px;
+}
+.pager .tb td:first-child {
+  width: 64%;
+  overflow-wrap: anywhere;
+}
+.pager .tb td small {
+  display: block;
+  color: var(--dim);
+  margin-top: 3px;
+}
+.phc .phi {
+  background: #121719;
+}
+@media (max-width: 370px) {
+  .member-picker {
+    padding: 12px;
+  }
+  .member-options button {
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+  .source-card input {
+    padding-inline: 8px;
+  }
+  .source-card input::placeholder {
+    font-size: 14px;
+  }
+}

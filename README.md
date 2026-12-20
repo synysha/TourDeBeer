@@ -6,8 +6,11 @@ Mobilná webová aplikácia na skupinové a individuálne účty, hodnotenie zas
 
 ## Prvé spustenie
 
-- **Ukážka** obsahuje vzorový účet a dva ročníky. Úpravy zostávajú v tomto prehliadači.
-- V **Nastaveniach → Miestnosť → Vytvoriť kópiu V1** môžeš na vlastnom zariadení zadať kód pôvodnej miestnosti. Aplikácia iba prečíta údaje a pripojené fotky. V prehliadači uloží samostatnú pracovnú kópiu a pôvodný stav. Úpravy kópie sa nesynchronizujú s V1 ani so spoločnými miestnosťami.
+- [Otvoriť V2 s údajmi z V1](https://synysha.github.io/TourDeBeer/?from=v1) v prehliadači, v ktorom používaš pôvodnú aplikáciu. Keď V2 rozpozná uloženú miestnosť V1, vytvorí v tomto prehliadači samostatnú pracovnú kópiu a zálohu. Ak už máš otvorenú kópiu, budeš pokračovať v nej.
+- Ak zariadenie pôvodnú miestnosť nerozpozná, v časti **Účet → Skupinový → Tvoja pôvodná miestnosť** vlož kód alebo odkaz z V1 a vyber **Načítať**. Odkaz na miestnosť uchovávaj v súkromí.
+- Do kópie sa prenášajú aj účastníci, poradie pri stole, objednávky, história, ceny, ročníky, hodnotenia, fotky a plechovky. Pri nedostupnej fotke V2 označí zálohu ako čiastočnú. Novú kópiu môžeš vždy vytvoriť cez **Nastavenia → Miestnosť → Vytvoriť kópiu V1**. Zmeny sa nesynchronizujú s V1 ani so spoločnými miestnosťami.
+- **Lokálny účet** obsahuje pôvodných desať ročníkov so 107 zastávkami a dvanástimi účastníkmi zo zdrojového kódu V1. Členov si môžeš pridať k stolu ťuknutím na ich mená. Aktuálne obsadenie stola a súkromné fotky sa načítajú až s miestnosťou.
+- V **TourDeBeer → Štatistika** nájdeš celkové poradie aj výsledky jednotlivých ročníkov. Ťuknutím na náhľad ročníka otvoríš jeho výsledky a fotku.
 - V otvorenej kópii si cez **Nastavenia → Miestnosť → Záloha V1 s fotkami** stiahni pôvodný stav vo formáte JSON. Záloha obsahuje aj osobné účty a nastavenia. Uchovávaj ju v súkromí. Vymazaním údajov webu sa odstránia aj lokálne kópie a zálohy v prehliadači.
 - Pre spoločné skúšanie otvor **Spoločná miestnosť V2** a použi nový, ťažko uhádnuteľný kód. Odkaz a QR kód sprístupnia miestnosť ďalším účastníkom. Pri individuálnom účte alebo hodnotení si najprv vyber svoje meno.
 - **Export skupiny V2** je súbor so skupinovými údajmi bez individuálnych účtov a fotiek.

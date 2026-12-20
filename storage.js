@@ -30,14 +30,60 @@ function validateData(payload) {
   }
   return payload;
 }
-const requested = new URLSearchParams(location.search).get("r");
+const params = new URLSearchParams(location.search);
+const requested = params.get("r");
 const saved = pref("session");
-export const session =
-  requested && code.test(requested)
-    ? "shared:" + requested
-    : /^(shared:[a-z0-9_-]{1,120}|copy:[\da-f-]{36})$/.test(saved)
-      ? saved
-      : "demo";
+if (saved === "demo") remember("previousDemo", "yes");
+export const hasOldDemo = pref("previousDemo") === "yes";
+// V1 and V2 share a GitHub Pages origin, but standalone apps may have
+// independent storage. Never use an arbitrary database URL from a link.
+function originalSetting(key) {
+  try {
+    return localStorage.getItem(key) || "";
+  } catch {
+    return "";
+  }
+}
+function originalKey(value) {
+  let key = value.trim();
+  if (/^https?:\/\//i.test(key)) {
+    const url = new URL(key);
+    if (
+      url.origin !== "https://synysha.github.io" ||
+      !/^\/pivny-ucet(?:\/(?:index\.html)?)?$/.test(url.pathname)
+    )
+      throw Error("Použi odkaz z pôvodnej aplikácie pivny-ucet.");
+    if (
+      url.searchParams.get("db") &&
+      url.searchParams.get("db").replace(/\/+$/, "") !== firebase
+    )
+      throw Error("Odkaz patrí do inej databázy.");
+    key = url.searchParams.get("r") || "";
+  }
+  key = key.toLowerCase();
+  if (!code.test(key))
+    throw Error("Zadaj kód miestnosti alebo jej pôvodný odkaz.");
+  return key;
+}
+function savedRoom() {
+  const key = originalSetting("room"),
+    db = originalSetting("db").replace(/\/+$/, "");
+  return db === firebase && code.test(key) ? key : "";
+}
+export const hasOriginal = !!savedRoom();
+const fromV1 = params.get("from") === "v1";
+function chooseSession() {
+  if (requested && code.test(requested)) return "shared:" + requested;
+  if (/^copy:[\da-f-]{36}$/.test(saved)) return saved;
+  if (fromV1) return "local";
+  if (/^shared:[a-z0-9_-]{1,120}$/.test(saved)) return saved;
+  if (saved === "demo" && pref("explicitDemo") === "yes") return saved;
+  return "local";
+}
+export const session = chooseSession();
+export const local = session === "local";
+export const autoImport =
+  local && hasOriginal && (fromV1 || !pref("importedV1"));
 export const shared = session.startsWith("shared:");
 export const demo = session === "demo";
 export const room = shared ? session.slice(7) : session;
@@ -48,6 +94,7 @@ export const LS = {
 const cloudKey = "V2_" + room;
 const url = firebase + "/rooms/" + cloudKey + ".json";
 export function selectSession(id) {
+  if (id === "demo") remember("explicitDemo", "yes");
   remember("session", id);
   const next =
     location.pathname + (id.startsWith("shared:") ? "?r=" + id.slice(7) : "");
@@ -145,21 +192,39 @@ export async function backup(id) {
 }
 // Import is strictly read-only against the original Firebase location. The immutable
 // snapshot and the editable working data live in separate browser records.
-export async function cloneV1(value) {
-  const key = value.trim().toLowerCase();
-  if (!code.test(key)) throw Error("Skontroluj kód pôvodnej miestnosti.");
+export async function cloneV1(value, progress = () => {}) {
+  const key = originalKey(value ?? savedRoom());
+  progress("Načítavam pôvodnú miestnosť…");
   const data = await request(firebase + "/rooms/" + key + ".json");
-  if (!data || (!data.items && !data.mem && !data.ed))
+  if (
+    !data ||
+    !["items", "mem", "people", "ed", "hist", "pubs", "cans", "ind"].some(
+      (k) => data[k],
+    )
+  )
     throw Error("Miestnosť V1 sa nenašla.");
   const photos = {};
-  const ids = Object.keys(data.ed || {}).filter((id) => data.ed[id].ph);
+  const ids = Object.keys(data.ed || {}).filter((id) => data.ed[id]?.ph);
   if (data.cm?.ph) ids.push("cans");
-  for (const e of ids) {
-    if (!code.test(e.toLowerCase())) throw Error("Neplatný názov fotky");
-    photos[e] = await request(
-      firebase + "/photos/" + key + "/" + encodeURIComponent(e) + ".json",
+  let done = 0;
+  const missing = [];
+  // One unavailable photo must not prevent the rest of the room loading.
+  for (let i = 0; i < ids.length; i += 3) {
+    await Promise.all(
+      ids.slice(i, i + 3).map(async (e) => {
+        if (!code.test(e.toLowerCase())) throw Error("Neplatný názov fotky");
+        try {
+          const image = await request(
+            firebase + "/photos/" + key + "/" + encodeURIComponent(e) + ".json",
+          );
+          if (image?.d) photos[e] = image;
+          else missing.push(e);
+        } catch {
+          missing.push(e);
+        }
+        progress("Načítavam fotky · " + ++done + " / " + ids.length);
+      }),
     );
-    if (!photos[e]?.d) throw Error("Chýba fotka vo V1. Kópia sa neuložila.");
   }
   const id = "copy:" + crypto.randomUUID(),
     date = new Date().toISOString();
@@ -167,16 +232,26 @@ export async function cloneV1(value) {
   await new Promise((resolve, reject) => {
     const tx = db.transaction("records", "readwrite");
     const store = tx.objectStore("records");
-    store.add({ data, photos, date }, id + "/archive");
+    const snapshot = { data, photos, date };
+    if (missing.length) snapshot.missingPhotos = missing;
+    store.add(snapshot, id + "/archive");
     store.add(data, id);
-    for (const e of ids) store.add(photos[e], id + "/photo/" + e);
+    for (const e of Object.keys(photos))
+      store.add(photos[e], id + "/photo/" + e);
     tx.oncomplete = resolve;
     tx.onabort = () => reject(tx.error);
   });
   localStorage.setItem(
     prefix + "copies",
-    JSON.stringify([{ id, date }, ...copies()]),
+    JSON.stringify([{ id, date, missing }, ...copies()]),
   );
+  const dev = originalSetting("dev");
+  if (
+    dev &&
+    (Object.hasOwn(data.mem || {}, dev) || Object.hasOwn(data.ind || {}, dev))
+  )
+    remember(id + ":dev", dev);
+  remember("importedV1", id);
   selectSession(id);
 }
 export function rememberRoom() {
